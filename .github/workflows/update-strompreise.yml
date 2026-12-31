@@ -5,35 +5,67 @@ on:
     - cron: "17 3 * * *"
   workflow_dispatch:
   push:
+    branches: [main]
     paths:
       - "scripts/update-strompreise.mjs"
+      - "scripts/test-strompreise.mjs"
       - "remote/data/strompreis-sources.json"
+      - "remote/functions/energie/strompreis-tiwag-tinetz.js"
+      - ".github/workflows/update-strompreise.yml"
+  pull_request:
+    paths:
+      - "scripts/update-strompreise.mjs"
+      - "scripts/test-strompreise.mjs"
+      - "remote/data/strompreis-sources.json"
+      - "remote/data/strompreise.json"
+      - "remote/functions/energie/strompreis-tiwag-tinetz.js"
+      - "remote/manifest.json"
       - ".github/workflows/update-strompreise.yml"
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
-  group: strompreise-aktualisieren
+  group: strompreise-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Syntax und Tarifwechsel prüfen
+        run: |
+          node --check scripts/update-strompreise.mjs
+          node --check remote/functions/energie/strompreis-tiwag-tinetz.js
+          node --test scripts/test-strompreise.mjs
+
   update:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
+    needs: test
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
       - name: Repository auschecken
         uses: actions/checkout@v4
-
       - name: Node.js einrichten
         uses: actions/setup-node@v4
         with:
           node-version: "24"
 
-      - name: Syntax prüfen
-        run: node --check scripts/update-strompreise.mjs
+      - name: PDF-Auswertung vorbereiten
+        continue-on-error: true
+        run: |
+          command -v pdftotext || (sudo apt-get update && sudo apt-get install -y poppler-utils)
 
       - name: Playwright installieren
+        continue-on-error: true
         run: |
           npm install --no-save playwright@1.55.0
           npx playwright install --with-deps chromium
@@ -44,7 +76,7 @@ jobs:
       - name: Änderungen speichern
         run: |
           if git diff --quiet -- remote/data/strompreise.json; then
-            echo "Keine Preisänderung."
+            echo "Keine Preis- oder Statusänderung."
             exit 0
           fi
           git config user.name "github-actions[bot]"
