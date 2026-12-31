@@ -271,7 +271,7 @@
           "type": "number",
           "min": -90,
           "max": 90,
-          "step": 0.000001,
+          "step": 1e-06,
           "required": true,
           "placeholder": "z. B. 47.2692",
           "description": "Breitengrad des Standortes. Nord ist positiv, Süd negativ."
@@ -282,7 +282,7 @@
           "type": "number",
           "min": -180,
           "max": 180,
-          "step": 0.000001,
+          "step": 1e-06,
           "required": true,
           "placeholder": "z. B. 11.4041",
           "description": "Längengrad des Standortes. Ost ist positiv, West negativ."
@@ -396,7 +396,7 @@
           "default": 47.2794663,
           "min": -90,
           "max": 90,
-          "step": 1e-7,
+          "step": 1e-07,
           "required": true,
           "description": "Breitengrad des Gebäudestandorts."
         },
@@ -407,7 +407,7 @@
           "default": 10.7662632,
           "min": -180,
           "max": 180,
-          "step": 1e-7,
+          "step": 1e-07,
           "required": true,
           "description": "Längengrad des Gebäudestandorts."
         },
@@ -646,9 +646,9 @@
     "strompreis-tiwag-tinetz": {
       "name": "Strompreis TIWAG / TINETZ + PV Einspeisung",
       "category": "Energie",
-      "version": "1.2.0",
+      "version": "1.3.0",
       "url": "https://raw.githubusercontent.com/stephanflug/Bibliothek_Node_Red_Code/main/remote/functions/energie/strompreis-tiwag-tinetz.js",
-      "description": "Lädt TIWAG-Arbeitspreis, TINETZ-Netzentgelt und TIWAG-PV-Einspeisepreis über den integrierten EBST-HTTP-Client der Basis V1.4.0. Berechnet Bezugspreis, Einspeisepreis und Mehrwert des Eigenverbrauchs; zusätzliche HTTP-Request-Nodes sind nicht erforderlich.",
+      "description": "Verwendet den zentralen EBST-Preis-Cache für TIWAG comfort privat, TINETZ-Netzentgelte und das TIWAG-PV-Altprodukt mit Quartalspreis. Kennzeichnet unbestätigte bzw. veraltete Preise und berechnet den Mehrwert des Eigenverbrauchs.",
       "localFile": "remote/functions/energie/strompreis-tiwag-tinetz.js",
       "outputs": 4,
       "outputLabels": [
@@ -659,20 +659,22 @@
       ],
       "settings": [
         {
-          "id": "energyUrl",
-          "label": "TIWAG Energie-Webseite",
-          "type": "text",
-          "default": "https://www.tiwag.at/tutwas/",
+          "id": "gridCategory",
+          "label": "TINETZ Netztarif",
+          "type": "select",
+          "default": "7.2",
           "required": true,
-          "description": "Webseite für den TIWAG-Arbeitspreis. Der Abruf erfolgt intern über den EBST-HTTP-Client; die URL kann bei Tarifänderungen angepasst werden."
-        },
-        {
-          "id": "gridUrl",
-          "label": "TINETZ Netz-Webseite",
-          "type": "text",
-          "default": "https://www.tinetz.at/infobereich/allgemeines/netztarifaenderungen-ab-2026/",
-          "required": true,
-          "description": "Webseite für das TINETZ-Netzentgelt. Der Abruf erfolgt intern über den EBST-HTTP-Client."
+          "options": [
+            {
+              "value": "7.2",
+              "label": "7.2 – nicht gemessene Leistung (Haushalt)"
+            },
+            {
+              "value": "7.1",
+              "label": "7.1 – gemessene Leistung"
+            }
+          ],
+          "description": "Normaler variabler Arbeitspreis inkl. Netzverlustentgelt und USt; ohne Fixkosten und zeitabhängige Rabatte. Bitte mit der Netzrechnung abgleichen."
         },
         {
           "id": "feedInEnabled",
@@ -680,14 +682,6 @@
           "type": "boolean",
           "default": true,
           "description": "Wenn aktiviert, wird zusätzlich der TIWAG-PV-Einspeisepreis geladen."
-        },
-        {
-          "id": "feedInUrl",
-          "label": "TIWAG Einspeise-Webseite",
-          "type": "text",
-          "default": "https://www.tiwag.at/privat/photovoltaik/tiwag-pv-einspeisung/",
-          "required": true,
-          "description": "Webseite mit den quartalsweisen TIWAG-Abnahmepreisen für PV-Einspeisung. Der Abruf erfolgt intern über den EBST-HTTP-Client."
         },
         {
           "id": "energyFallbackCt",
@@ -736,50 +730,6 @@
           "required": true,
           "unit": "ct/kWh",
           "description": "Optionaler Zuschlag zum Bezugspreis. Fixkosten werden nicht automatisch eingerechnet."
-        },
-        {
-          "id": "vatPercent",
-          "label": "Umsatzsteuer Energie",
-          "type": "number",
-          "default": 20,
-          "min": 0,
-          "max": 100,
-          "step": 0.1,
-          "required": true,
-          "unit": "%",
-          "description": "Wird verwendet, wenn auf der TIWAG-Seite nur ein Netto-Arbeitspreis erkannt wird."
-        },
-        {
-          "id": "energyGrossRegex",
-          "label": "TIWAG Brutto-RegEx",
-          "type": "text",
-          "default": "(\\d{1,2}[,.]\\d{1,3})\\s*(?:Cent|ct)\\s*\\/?\\s*kWh\\s*inkl\\.?\\s*USt",
-          "required": true,
-          "description": "Suchmuster für einen TIWAG-Bruttopreis. Gruppe 1 muss den Zahlenwert enthalten."
-        },
-        {
-          "id": "energyNetRegex",
-          "label": "TIWAG Netto-RegEx",
-          "type": "text",
-          "default": "(\\d{1,2}[,.]\\d{1,3})\\s*(?:Cent|ct)\\s*\\/?\\s*kWh\\s*exkl\\.?\\s*USt",
-          "required": true,
-          "description": "Alternatives Suchmuster für einen Netto-Arbeitspreis. Gruppe 1 muss den Zahlenwert enthalten."
-        },
-        {
-          "id": "gridRegex",
-          "label": "TINETZ RegEx",
-          "type": "text",
-          "default": "in\\s+Tirol[^.]{0,250}?lediglich\\s*(\\d{1,2}[,.]\\d{1,3})\\s*(?:Cent|ct)\\s*\\/?\\s*kWh",
-          "required": true,
-          "description": "Suchmuster für das Netzentgelt. Gruppe 1 muss den Zahlenwert enthalten."
-        },
-        {
-          "id": "feedInRegex",
-          "label": "PV-Einspeisung RegEx",
-          "type": "text",
-          "default": "Q([1-4])\\s*(\\d{4})[^\\d]{0,100}?(\\d{1,2}[,.]\\d{1,3})\\s*(?:Cent|ct)\\s*\\/?\\s*kWh",
-          "required": true,
-          "description": "Suchmuster für Quartalspreise. Gruppe 1 = Quartal, Gruppe 2 = Jahr, Gruppe 3 = Preis in ct/kWh."
         },
         {
           "id": "allowFallback",
@@ -974,28 +924,56 @@
           "path": "msg.payload.inputMode",
           "label": "Abrufmodus",
           "type": "string",
-          "description": "Bei Basis V1.4.0: ebst-http-v1.4. Die Webseiten werden direkt innerhalb des EBST-Nodes geladen."
+          "description": "Zentraler EBST-Preis-Cache (ebst-central-price-cache)."
         },
         {
           "output": 4,
           "path": "msg.payload.energy.page.fetchMethod",
           "label": "HTTP-Methode Energie",
           "type": "string",
-          "description": "Diagnose des integrierten HTTP-Clients; normalerweise ebst-http-got."
+          "description": "Abruf des zentralen GitHub-Preis-Caches."
         },
         {
           "output": 4,
           "path": "msg.payload.grid.page.fetchMethod",
           "label": "HTTP-Methode Netz",
           "type": "string",
-          "description": "Diagnose des integrierten HTTP-Clients; normalerweise ebst-http-got."
+          "description": "Abruf des zentralen GitHub-Preis-Caches."
         },
         {
           "output": 4,
           "path": "msg.payload.feedIn.page.fetchMethod",
           "label": "HTTP-Methode Einspeisung",
           "type": "string",
-          "description": "Diagnose des integrierten HTTP-Clients; normalerweise ebst-http-got."
+          "description": "Abruf des zentralen GitHub-Preis-Caches."
+        },
+        {
+          "output": 4,
+          "path": "msg.payload.staleActive",
+          "label": "Preis nicht aktuell bestätigt",
+          "type": "boolean",
+          "description": "Mindestens ein aktiver Tarif ist nicht aktuell bestätigt, z. B. altes PV-Quartal oder unbekanntes Netzjahr."
+        },
+        {
+          "output": 4,
+          "path": "msg.payload.grid.year",
+          "label": "Netztarif-Jahr",
+          "type": "number",
+          "description": "Jahr des verwendeten Netztarifs."
+        },
+        {
+          "output": 4,
+          "path": "msg.payload.grid.category",
+          "label": "Netztarif-Kategorie",
+          "type": "string",
+          "description": "TINETZ 7.1 oder 7.2, sofern bestätigt."
+        },
+        {
+          "scope": "global",
+          "path": "global.strompreis_stale",
+          "label": "Tarifstatus global",
+          "type": "boolean",
+          "description": "Mindestens ein aktiver Tarif nicht aktuell bestätigt."
         }
       ]
     },

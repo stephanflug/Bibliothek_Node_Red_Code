@@ -1,16 +1,26 @@
 {
   "energy": [
-    "https://www.tiwag.at/privat/strom/stromprodukt/comfort-privat/",
     "https://www.tiwag.at/uploads/tx_bh/tiwag_comfort_privat_produkt_und_preisblatt.pdf",
-    "https://www.tiwag.at/privat/strom/stromprodukte/informationen-zur-tiwag-preisanpassung/",
-    "https://www.tiwag.at/privat/",
-    "https://www.tiwag.at/tutwas/"
-  ],
-  "grid": [
-    "https://www.tinetz.at/infobereich/allgemeines/netztarifaenderungen-ab-2026/",
-    "https://www.tinetz.at/uploads/tx_bh/765/tinetz_sne-v_2026.pdf?mod=1766133961"
+    "https://www.tiwag.at/privat/strom/stromprodukt/comfort-privat/"
   ],
   "feedIn": [
+    "https://www.tiwag.at/privat/photovoltaik/einspeisung/flex-pv/",
     "https://www.tiwag.at/privat/photovoltaik/tiwag-pv-einspeisung/"
+  ],
+  "gridTariffIndex": "https://www.tinetz.at/infobereich/allgemeines/entgelte/",
+  "defaultGridCategory": "7.2",
+  "gridTariffs": [
+    {
+      "year": 2027,
+      "validFrom": "2027-01-01",
+      "sourceUrl": "https://www.tinetz.at/uploads/tx_bh/769/tinetz_preisblatt_netz_2027.pdf?mod=1797951427",
+      "verifiedAt": "2026-12-31",
+      "vatPercent": 20,
+      "lossCt": 0.514,
+      "categories": {
+        "7.1": 3.59,
+        "7.2": 6.66
+      }
+    }
   ]
 }

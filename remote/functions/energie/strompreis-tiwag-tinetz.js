@@ -27,7 +27,14 @@ module.exports = async function run(ctx) {
         return Number.isFinite(x) && x > 0 && x <= 100;
     }
 
+    const now = new Date();
+    const parts = new Intl.DateTimeFormat("en-CA", {
+        timeZone: "Europe/Vienna", year: "numeric", month: "2-digit"
+    }).formatToParts(now);
+    const year = Number(parts.find(p => p.type === "year").value);
+    const quarter = Math.floor((Number(parts.find(p => p.type === "month").value) - 1) / 3) + 1;
     const CFG = {
+        gridCategory: String(config.gridCategory || "7.2") === "7.1" ? "7.1" : "7.2",
         feedInEnabled: b(config.feedInEnabled, true),
         energyFallbackCt: n(config.energyFallbackCt, 11.76),
         gridFallbackCt: n(config.gridFallbackCt, 8.66),
@@ -87,8 +94,26 @@ module.exports = async function run(ctx) {
     }
 
     const cachedEnergy = cache && validPrice(cache.energy && cache.energy.valueCt) ? Number(cache.energy.valueCt) : null;
-    const cachedGrid = cache && validPrice(cache.grid && cache.grid.valueCt) ? Number(cache.grid.valueCt) : null;
-    const cachedFeed = cache && validPrice(cache.feedIn && cache.feedIn.valueCt) ? Number(cache.feedIn.valueCt) : null;
+    // A verified, pre-published annual tariff takes effect at local midnight,
+    // even if the updater has not yet run or PV's new quarter is unpublished.
+    const schedule = Array.isArray(cache?.gridSchedule) ? cache.gridSchedule : [];
+    const annualRate = schedule.find(row => row?.year === year &&
+        row.category === CFG.gridCategory && row.validFrom === year + "-01-01" &&
+        validPrice(row.valueCt) && validPrice(row.netCt) && row.vatPercent === 20);
+    const priorRate = schedule.filter(row => Number.isInteger(row?.year) &&
+        row.year < year && row.category === CFG.gridCategory &&
+        validPrice(row.valueCt)).sort((a, b) => b.year - a.year)[0];
+    const cachedGridRecord = cache?.grid;
+    const matchingCacheGrid = cachedGridRecord && (!cachedGridRecord.category ||
+        cachedGridRecord.category === CFG.gridCategory) &&
+        (!cachedGridRecord.year || Number(cachedGridRecord.year) <= year)
+        ? cachedGridRecord : null;
+    const gridRecord = annualRate || (matchingCacheGrid?.category === CFG.gridCategory ? matchingCacheGrid : null) || priorRate || matchingCacheGrid || null;
+    const cachedGrid = validPrice(gridRecord?.valueCt) ? Number(gridRecord.valueCt) : null;
+    // A future quarterly value must not be used before its effective period.
+    const feedPeriod = Number(cache?.feedIn?.year) * 4 + Number(cache?.feedIn?.quarter);
+    const feedFuture = Number.isFinite(feedPeriod) && feedPeriod > year * 4 + quarter;
+    const cachedFeed = !feedFuture && validPrice(cache?.feedIn?.valueCt) ? Number(cache.feedIn.valueCt) : null;
 
     const energyFallback = cachedEnergy === null;
     const gridFallback = cachedGrid === null;
@@ -111,8 +136,37 @@ module.exports = async function run(ctx) {
     const selfUseAdvantageCt = feedInCt !== null ? round(totalCt - feedInCt, 3) : null;
     const selfUseAdvantageEur = selfUseAdvantageCt !== null ? round(selfUseAdvantageCt / 100, 5) : null;
 
-    const updated = new Date().toISOString();
+    const updated = now.toISOString();
     const fallbackActive = Boolean(energyFallback || gridFallback || feedFallback);
+
+    // Price-change time is not a successful source verification time.
+    // Preserve legacy outputs while exposing uncertainty; never mark old data green.
+    const recent = stamp => {
+        const timestamp = Date.parse(stamp || "");
+        const age = now.getTime() - timestamp;
+        return Number.isFinite(timestamp) && age >= 0 && age <= 72 * 60 * 60 * 1000;
+    };
+    const energyStale = energyFallback || cache?.energy?.fallback === true ||
+        !recent(cache?.energy?.checkedAt);
+    const gridYear = gridRecord?.year ??
+        (Number(String(gridRecord?.sourceUrl || "").match(/ab-(20\d{2})(?:\/|$)/)?.[1]) || null);
+    const gridStale = gridFallback || gridYear !== year || gridRecord?.fallback === true ||
+        gridRecord?.category !== CFG.gridCategory || !gridRecord?.verifiedAt;
+    const feedStale = CFG.feedInEnabled && (feedFallback || cache?.feedIn?.fallback === true ||
+        !recent(cache?.feedIn?.checkedAt) || Number(cache?.feedIn?.year) !== year ||
+        Number(cache?.feedIn?.quarter) !== quarter);
+    const staleActive = energyStale || gridStale || feedStale;
+    const staleReasons = [
+        energyStale ? "TIWAG Energie nicht aktuell bestätigt" : null,
+        gridStale ? "TINETZ Netztarif für " + year + " / " + CFG.gridCategory + " nicht bestätigt" : null,
+        feedStale ? "TIWAG PV Q" + quarter + "/" + year + " nicht aktuell bestätigt" : null
+    ].filter(Boolean);
+    for (const context of [flow, global]) {
+        context.set("strompreis_stale", staleActive);
+        context.set("strompreis_bezug_stale", energyStale || gridStale);
+        context.set("pv_einspeisung_stale", feedStale);
+        context.set("strompreis_cache_updated_at", cache?.updatedAt || null);
+    }
 
     flow.set("tiwag_energy_ct_kwh_gross", energyCt);
     flow.set("tinetz_net_ct_kwh", gridCt);
@@ -135,7 +189,7 @@ module.exports = async function run(ctx) {
     global.set("pv_eigenverbrauch_mehrwert_eur_kwh", selfUseAdvantageEur);
 
     const energySourceUrl = cache && cache.energy ? cache.energy.sourceUrl || null : null;
-    const gridSourceUrl = cache && cache.grid ? cache.grid.sourceUrl || null : null;
+    const gridSourceUrl = gridRecord?.sourceUrl || null;
     const feedSourceUrl = cache && cache.feedIn ? cache.feedIn.sourceUrl || null : null;
 
     const details = {
@@ -150,10 +204,14 @@ module.exports = async function run(ctx) {
         selfUseAdvantageEur,
         updated,
         fallbackActive,
+        staleActive,
+        staleReasons,
+        currentPeriod: { year, quarter, timeZone: "Europe/Vienna" },
         inputMode: "ebst-central-price-cache",
         cache: {
             url: CACHE_URL,
             updatedAt: cache ? cache.updatedAt || null : null,
+            lastCheckedAt: cache?.lastCheckedAt || null,
             error: cacheError
         },
         energy: {
@@ -161,7 +219,10 @@ module.exports = async function run(ctx) {
             valueCt: energyCt,
             source: energyFallback ? "Fallback" : "Zentraler EBST-Preis-Cache / TIWAG",
             fallback: energyFallback,
-            netCt: cache && cache.energy && Number.isFinite(Number(cache.energy.netCt)) ? Number(cache.energy.netCt) : null,
+            cacheFallback: cache?.energy?.fallback === true,
+            stale: energyStale,
+            checkedAt: cache?.energy?.checkedAt || null,
+            netCt: cache && cache.energy && cache.energy.netCt != null && Number.isFinite(Number(cache.energy.netCt)) ? Number(cache.energy.netCt) : null,
             matched: null,
             error: energyFallback ? (cacheError || "Energiepreis fehlt im Cache") : null,
             page: {
@@ -175,6 +236,17 @@ module.exports = async function run(ctx) {
             valueCt: gridCt,
             source: gridFallback ? "Fallback" : "Zentraler EBST-Preis-Cache / TINETZ",
             fallback: gridFallback,
+            cacheFallback: gridRecord?.fallback === true,
+            stale: gridStale,
+            year: gridYear,
+            category: gridRecord?.category || null,
+            selectedCategory: CFG.gridCategory,
+            verifiedAt: gridRecord?.verifiedAt || null,
+            netCt: gridRecord?.netCt ?? null,
+            usageCt: gridRecord?.usageCt ?? null,
+            lossCt: gridRecord?.lossCt ?? null,
+            vatPercent: gridRecord?.vatPercent ?? null,
+            basis: gridRecord?.basis || "Historischer Preis; Tarifbasis nicht bestätigt",
             matched: null,
             error: gridFallback ? (cacheError || "Netzentgelt fehlt im Cache") : null,
             page: {
@@ -188,10 +260,13 @@ module.exports = async function run(ctx) {
             url: feedSourceUrl,
             valueCt: feedInCt,
             valueEur: feedInEur,
-            quarter: CFG.feedInEnabled && cache && cache.feedIn ? Number(cache.feedIn.quarter) || null : null,
-            year: CFG.feedInEnabled && cache && cache.feedIn ? Number(cache.feedIn.year) || null : null,
+            quarter: CFG.feedInEnabled && cachedFeed !== null ? Number(cache.feedIn.quarter) || null : null,
+            year: CFG.feedInEnabled && cachedFeed !== null ? Number(cache.feedIn.year) || null : null,
             source: !CFG.feedInEnabled ? "deaktiviert" : (feedFallback ? "Fallback" : "Zentraler EBST-Preis-Cache / TIWAG PV"),
             fallback: feedFallback,
+            cacheFallback: CFG.feedInEnabled && cache?.feedIn?.fallback === true,
+            stale: feedStale,
+            checkedAt: CFG.feedInEnabled ? cache?.feedIn?.checkedAt || null : null,
             matched: null,
             foundPrices: CFG.feedInEnabled && cachedFeed !== null ? 1 : 0,
             error: feedFallback ? (cacheError || "Einspeisepreis fehlt im Cache") : null,
@@ -204,15 +279,16 @@ module.exports = async function run(ctx) {
     };
 
     node.status({
-        fill: fallbackActive ? "yellow" : "green",
-        shape: fallbackActive ? "ring" : "dot",
-        text: `${totalCt} ct/kWh · PV ${feedInCt !== null ? feedInCt + " ct" : "aus"}${fallbackActive ? " · Fallback" : ""}`
+        fill: fallbackActive || staleActive ? "yellow" : "green",
+        shape: fallbackActive || staleActive ? "ring" : "dot",
+        text: `${totalCt} ct/kWh · PV ${feedInCt !== null ? feedInCt + " ct" : "aus"}${fallbackActive ? " · Fallback" : ""}${staleActive ? " · Nicht aktuell bestätigt" : ""}`
     });
 
     return [
-        { ...msg, payload: eur, topic: CFG.topicEur },
-        { ...msg, payload: totalCt, topic: CFG.topicCt },
-        CFG.feedInEnabled ? { ...msg, payload: feedInCt, topic: CFG.topicFeedInCt } : null,
+        { ...msg, payload: eur, topic: CFG.topicEur, priceStale: energyStale || gridStale },
+        { ...msg, payload: totalCt, topic: CFG.topicCt, priceStale: energyStale || gridStale },
+        CFG.feedInEnabled ? { ...msg, payload: feedInCt, topic: CFG.topicFeedInCt, priceStale: feedStale } : null,
         { topic: "strompreis-details", payload: details }
     ];
 };
+

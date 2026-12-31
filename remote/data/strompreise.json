@@ -1,19 +1,55 @@
 {
   "schema": 1,
-  "updatedAt": "2026-10-14T09:08:22.823Z",
+  "updatedAt": "2026-12-31T05:57:57.771Z",
+  "lastCheckedAt": "2026-12-31T05:57:57.771Z",
   "energy": {
-    "valueCt": 11.76,
-    "netCt": 9.8,
-    "sourceUrl": "https://www.tiwag.at/uploads/tx_bh/tiwag_comfort_privat_produkt_und_preisblatt.pdf"
+    "valueCt": 15.36,
+    "netCt": 12.8,
+    "sourceUrl": "https://www.tiwag.at/uploads/tx_bh/tiwag_comfort_privat_produkt_und_preisblatt.pdf",
+    "checkedAt": "2026-12-31T05:57:57.771Z",
+    "fallback": false
   },
   "grid": {
     "valueCt": 8.66,
-    "sourceUrl": "https://www.tinetz.at/infobereich/allgemeines/netztarifaenderungen-ab-2026/"
+    "sourceUrl": "https://www.tinetz.at/infobereich/allgemeines/netztarifaenderungen-ab-2026/",
+    "year": 2026,
+    "checkedAt": "2026-10-14T09:08:22.823Z",
+    "fallback": true
   },
   "feedIn": {
     "valueCt": 15.31,
     "quarter": 4,
     "year": 2026,
-    "sourceUrl": "https://www.tiwag.at/privat/photovoltaik/tiwag-pv-einspeisung/"
-  }
+    "sourceUrl": "https://www.tiwag.at/privat/photovoltaik/einspeisung/flex-pv/",
+    "checkedAt": "2026-12-31T05:57:57.771Z",
+    "fallback": false
+  },
+  "gridSchedule": [
+    {
+      "year": 2027,
+      "validFrom": "2027-01-01",
+      "category": "7.1",
+      "usageCt": 3.59,
+      "lossCt": 0.514,
+      "vatPercent": 20,
+      "netCt": 4.104,
+      "valueCt": 4.925,
+      "sourceUrl": "https://www.tinetz.at/uploads/tx_bh/769/tinetz_preisblatt_netz_2027.pdf?mod=1797951427",
+      "verifiedAt": "2026-12-31",
+      "basis": "normaler Arbeitspreis + Netzverlustentgelt, brutto; ohne Fixkosten und zeitabhängige Rabatte"
+    },
+    {
+      "year": 2027,
+      "validFrom": "2027-01-01",
+      "category": "7.2",
+      "usageCt": 6.66,
+      "lossCt": 0.514,
+      "vatPercent": 20,
+      "netCt": 7.174,
+      "valueCt": 8.609,
+      "sourceUrl": "https://www.tinetz.at/uploads/tx_bh/769/tinetz_preisblatt_netz_2027.pdf?mod=1797951427",
+      "verifiedAt": "2026-12-31",
+      "basis": "normaler Arbeitspreis + Netzverlustentgelt, brutto; ohne Fixkosten und zeitabhängige Rabatte"
+    }
+  ]
 }
